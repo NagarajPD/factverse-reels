@@ -2,7 +2,8 @@ name: FACTVERSE Daily Reel
 
 on:
   schedule:
-    - cron: "0 9 * * *"  # Runs daily at 09:00 UTC
+    - cron: "30 3 * * *"   # 9:00 AM IST daily
+    - cron: "30 13 * * *"  # 7:00 PM IST daily
   workflow_dispatch:      # Manual trigger from GitHub mobile app or web
 
 jobs:
