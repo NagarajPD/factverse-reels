@@ -145,7 +145,7 @@ def render_from_row(row: dict) -> str:
     concat_inputs = ""
     for i, (img_p, (_, dur)) in enumerate(zip(scene_imgs, scene_vos)):
         frames = max(1, int(round(dur * FPS)))
-        cmd += ["-loop", "1", "-t", f"{dur:.3f}", "-i", img_p]
+        cmd += ["-i", img_p]
         zoom_expr = "min(zoom+0.0010,1.18)" if i % 2 == 0 else "1.18-0.0008*on"
         filter_parts.append(
             f"[{i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
