@@ -4,15 +4,16 @@ import asyncio
 import json
 import os
 import subprocess
+import time
 import edge_tts
 
 VOICE_NAME = "en-US-AndrewNeural"
 
 
-async def _generate_edge_tts(text: str, out_mp3: str, words_json: str) -> None:
+async def _generate_edge_tts(text: str, out_mp3: str, words_json: str, voice: str = VOICE_NAME) -> None:
     communicate = edge_tts.Communicate(
         text=text,
-        voice=VOICE_NAME,
+        voice=voice,
         rate="-8%",
         pitch="-5Hz",
     )
@@ -39,26 +40,30 @@ def generate_voiceover(text: str, out_wav: str) -> float:
     raw_mp3 = out_wav.replace(".wav", "_raw.mp3")
     words_json = out_wav.replace(".wav", ".words.json")
 
-    try:
-        asyncio.run(_generate_edge_tts(text, raw_mp3, words_json))
-        # Apply subtle documentary warmth (gentle low-shelf boost + clarity)
-        subprocess.run(
-            [
-                "ffmpeg", "-y", "-i", raw_mp3,
-                "-af", "equalizer=f=100:t=q:w=1.0:g=4.5,equalizer=f=240:t=q:w=1.0:g=2,equalizer=f=3500:t=q:w=1.2:g=2,aecho=0.8:0.88:18:0.12,loudnorm=I=-16:TP=-1.5:LRA=11",
-                "-ar", "44100", "-ac", "2", out_wav,
-            ],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-    except Exception as exc:
-        print(f"edge-tts failed ({exc}), falling back to Windows SAPI...")
-        import pyttsx3
-        engine = pyttsx3.init()
-        engine.setProperty("rate", 145)
-        engine.save_to_file(text, out_wav)
-        engine.runAndWait()
+    last_exc = None
+    for attempt, voice in enumerate([VOICE_NAME, VOICE_NAME, "en-US-GuyNeural"]):
+        try:
+            asyncio.run(_generate_edge_tts(text, raw_mp3, words_json, voice=voice))
+            last_exc = None
+            break
+        except Exception as exc:
+            last_exc = exc
+            print(f"edge-tts attempt {attempt + 1} failed ({exc}), retrying...")
+            time.sleep(2)
+
+    if last_exc is not None:
+        raise RuntimeError(f"edge-tts failed after 3 attempts: {last_exc}")
+
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-i", raw_mp3,
+            "-af", "equalizer=f=100:t=q:w=1.0:g=4.5,equalizer=f=240:t=q:w=1.0:g=2,equalizer=f=3500:t=q:w=1.2:g=2,aecho=0.8:0.88:18:0.12,loudnorm=I=-16:TP=-1.5:LRA=11",
+            "-ar", "44100", "-ac", "2", out_wav,
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
     probe = subprocess.check_output(
         [
