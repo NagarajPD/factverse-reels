@@ -1,0 +1,7 @@
+pillow
+numpy
+scipy
+edge-tts
+gspread
+google-auth
+requests

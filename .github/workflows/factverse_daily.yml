@@ -1,0 +1,31 @@
+name: FACTVERSE Daily Reel
+
+on:
+  schedule:
+    - cron: "0 9 * * *"  # Runs daily at 09:00 UTC
+  workflow_dispatch:      # Manual trigger from GitHub mobile app or web
+
+jobs:
+  render-and-send:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-liberation
+
+      - name: Install Python dependencies
+        run: pip install -r factverse/requirements.txt
+
+      - name: Run FACTVERSE Queue
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python factverse/run_queue.py
