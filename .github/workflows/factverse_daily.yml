@@ -17,7 +17,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-liberation
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft*.list && sudo apt-get update && sudo apt-get install -y ffmpeg fonts-liberation
 
       - name: Install Python dependencies
         run: pip install -r factverse/requirements.txt
