@@ -34,6 +34,26 @@ def _split_script_into_scenes(script: str, max_scenes: int = 6) -> list:
     return groups
 
 
+def _gemini_search_query(beat: str, topic: str, theme: str) -> str:
+    import requests
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if api_key:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
+            prompt = (
+                f"Give a 2-3 word stock photo search query for Pixabay that visually represents this documentary line: "
+                f"'{beat}' (Topic: {topic}, Theme: {theme}). Reply with ONLY the 2-3 words, no punctuation."
+            )
+            r = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=15)
+            if r.status_code == 200:
+                q = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                if q:
+                    return q[:60]
+        except Exception:
+            pass
+    return theme
+
+
 def _fetch_ai_scene_image(prompt: str, out_jpg: str, fallback_query: str = "space", scene_idx: int = 0) -> None:
     import requests
     from PIL import Image
@@ -92,7 +112,8 @@ def render_from_row(row: dict) -> str:
         cues.append((t_cursor + 0.05, t_cursor + dur - 0.05, beat))
         t_cursor += dur
 
-        _fetch_ai_scene_image(topic, img_path, fallback_query=theme, scene_idx=i)
+        search_q = _gemini_search_query(beat, topic, theme)
+        _fetch_ai_scene_image(search_q, img_path, fallback_query=theme, scene_idx=i)
         scene_imgs.append(img_path)
 
     total_dur = t_cursor
