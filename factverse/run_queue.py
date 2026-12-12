@@ -149,7 +149,7 @@ def render_from_row(row: dict) -> str:
         zoom_expr = "min(zoom+0.0010,1.18)" if i % 2 == 0 else "1.18-0.0008*on"
         filter_parts.append(
             f"[{i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
-            f"zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={WIDTH}x{HEIGHT}:fps={FPS},setsar=1[v{i}]"
+            f"zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={WIDTH}x{HEIGHT}:fps={FPS},setsar=1,setpts=PTS-STARTPTS[v{i}]"
         )
         concat_inputs += f"[v{i}]"
 
