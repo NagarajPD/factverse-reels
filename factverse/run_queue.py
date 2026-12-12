@@ -35,21 +35,29 @@ def _split_script_into_scenes(script: str, max_scenes: int = 6) -> list:
 
 
 def _fetch_ai_scene_image(prompt: str, out_jpg: str) -> None:
+    import base64
     import requests
     from PIL import Image
 
-    encoded = urllib.parse.quote(prompt)
-    url = f"https://image.pollinations.ai/prompt/{encoded}?width=768&height=1344&nologo=true"
-    try:
-        r = requests.get(url, timeout=45)
-        if r.status_code == 200 and len(r.content) > 5000:
-            with open(out_jpg, "wb") as f:
-                f.write(r.content)
-            return
-    except Exception as exc:
-        print(f"Image fetch fallback ({exc})")
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if api_key:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key={api_key}"
+            payload = {
+                "instances": [{"prompt": prompt}],
+                "parameters": {"sampleCount": 1, "aspectRatio": "9:16"},
+            }
+            r = requests.post(url, json=payload, timeout=60)
+            if r.status_code == 200:
+                b64 = r.json()["predictions"][0]["bytesBase64Encoded"]
+                with open(out_jpg, "wb") as f:
+                    f.write(base64.b64decode(b64))
+                return
+            print(f"Gemini Imagen HTTP {r.status_code}: {r.text[:200]}")
+        except Exception as exc:
+            print(f"Gemini Imagen fallback ({exc})")
 
-    # Fallback dark gradient if network fails
+    # Fallback dark gradient if key missing or request fails
     Image.new("RGB", (768, 1344), (8, 14, 30)).save(out_jpg, "JPEG")
 
 
