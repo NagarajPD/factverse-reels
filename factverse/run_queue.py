@@ -1,10 +1,11 @@
-"""Automated queue runner: Google Sheets -> 2D Reel Render -> Telegram Delivery."""
+"""Automated queue runner: Google Sheets -> Per-Scene Synced Hybrid Reel -> Telegram."""
 
 import argparse
 import json
 import os
 import subprocess
 import sys
+import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -12,10 +13,44 @@ from config import WIDTH, HEIGHT, FPS
 from voiceover import generate_voiceover
 from sound_design import generate_soundtrack
 from subtitles import write_ass_subtitles
-from engine import GenericAnimator
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "output")
 os.makedirs(OUT_DIR, exist_ok=True)
+
+
+def _split_script_into_scenes(script: str, max_scenes: int = 6) -> list:
+    raw = [s.strip() for s in script.replace("?", "?|").replace(".", ".|").replace("!", "!|").split("|") if s.strip()]
+    if not raw:
+        return [script]
+    # Group sentences evenly into at most max_scenes beats
+    if len(raw) <= max_scenes:
+        return raw
+    groups = []
+    step = len(raw) / max_scenes
+    for i in range(max_scenes):
+        chunk = raw[int(i * step):int((i + 1) * step)]
+        if chunk:
+            groups.append(" ".join(chunk))
+    return groups
+
+
+def _fetch_ai_scene_image(prompt: str, out_jpg: str) -> None:
+    import requests
+    from PIL import Image
+
+    encoded = urllib.parse.quote(prompt)
+    url = f"https://image.pollinations.ai/prompt/{encoded}?width=768&height=1344&nologo=true"
+    try:
+        r = requests.get(url, timeout=45)
+        if r.status_code == 200 and len(r.content) > 5000:
+            with open(out_jpg, "wb") as f:
+                f.write(r.content)
+            return
+    except Exception as exc:
+        print(f"Image fetch fallback ({exc})")
+
+    # Fallback dark gradient if network fails
+    Image.new("RGB", (768, 1344), (8, 14, 30)).save(out_jpg, "JPEG")
 
 
 def render_from_row(row: dict) -> str:
@@ -23,58 +58,80 @@ def render_from_row(row: dict) -> str:
     topic = row.get("topic", "FACTVERSE Fact")
     theme = row.get("theme", "space")
     script = row["script"]
-    raw_scenes = str(row.get("scenes_json", "")).strip()
-    scenes = json.loads(raw_scenes) if raw_scenes else []
-    if not scenes:
-        scenes = [
-            {"type": "kinetic_hook", "title": topic.upper()[:22], "subtitle": "FACTVERSE"},
-            {"type": "outro", "title": "FACTVERSE"},
-        ]
 
-    vo_wav = os.path.join(OUT_DIR, f"{topic_id}_vo.wav")
+    beats = _split_script_into_scenes(script, max_scenes=6)
+    scene_vos = []
+    scene_imgs = []
+    cues = []
+    t_cursor = 0.0
+
+    for i, beat in enumerate(beats):
+        vo_path = os.path.join(OUT_DIR, f"{topic_id}_s{i}_vo.wav")
+        img_path = os.path.join(OUT_DIR, f"{topic_id}_s{i}.jpg")
+        dur = generate_voiceover(beat, vo_path)
+        scene_vos.append((vo_path, dur))
+
+        # Exact subtitle cue locked to this scene's voiceover
+        cues.append((t_cursor + 0.05, t_cursor + dur - 0.05, beat))
+        t_cursor += dur
+
+        img_prompt = (
+            f"Vertical 9:16 cinematic {theme} documentary shot illustrating: {beat} "
+            f"(Topic: {topic}). Dramatic lighting, ultra-realistic, 4K, no text, no watermark."
+        )
+        _fetch_ai_scene_image(img_prompt, img_path)
+        scene_imgs.append(img_path)
+
+    total_dur = t_cursor
+    full_vo = os.path.join(OUT_DIR, f"{topic_id}_full_vo.wav")
     sfx_wav = os.path.join(OUT_DIR, f"{topic_id}_sfx.wav")
     ass_path = os.path.join(OUT_DIR, f"{topic_id}_subs.ass")
     out_mp4 = os.path.join(OUT_DIR, f"{topic_id}_factverse.mp4")
 
-    vo_dur = generate_voiceover(script, vo_wav)
-    total_dur = max(30.0, vo_dur + 1.2)
-    n_scenes = len(scenes)
-    scene_dur = total_dur / n_scenes
+    # Concatenate per-scene voiceovers
+    vo_list = os.path.join(OUT_DIR, f"{topic_id}_vo_list.txt")
+    with open(vo_list, "w", encoding="utf-8") as f:
+        for vp, _ in scene_vos:
+            f.write(f"file '{vp}'\n")
+    subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", vo_list, "-c", "copy", full_vo], check=True)
 
-    transitions = [i * scene_dur - 0.3 for i in range(1, n_scenes)]
+    # Soundtrack & subtitles
+    transitions = []
+    acc_t = 0.0
+    for _, d in scene_vos[:-1]:
+        acc_t += d
+        transitions.append(max(0.0, acc_t - 0.3))
     generate_soundtrack(total_dur, transitions, [0.2, total_dur * 0.5], sfx_wav)
-
-    # Split script into even phrase cues for reliable subtitle display
-    sentences = [s.strip() for s in script.replace("?", "?|").replace(".", ".|").replace("!", "!|").split("|") if s.strip()]
-    cues = []
-    if sentences:
-        step = (total_dur - 0.5) / len(sentences)
-        for i, sent in enumerate(sentences):
-            cues.append((0.2 + i * step, 0.2 + (i + 1) * step - 0.05, sent))
     write_ass_subtitles(cues, ass_path)
 
+    # Render each scene with exact duration + Ken Burns, then concat
     rel_ass = os.path.relpath(ass_path, os.getcwd()).replace("\\", "/")
-    cmd = [
-        "ffmpeg", "-y", "-f", "rawvideo", "-vcodec", "rawvideo",
-        "-s", f"{WIDTH}x{HEIGHT}", "-pix_fmt", "rgb24", "-r", str(FPS), "-i", "-",
-        "-i", vo_wav, "-i", sfx_wav,
-        "-filter_complex", f"[0:v]ass={rel_ass}[vout];[1:a]volume=1.0[a1];[2:a]volume=0.55[a2];[a1][a2]amix=inputs=2:duration=longest[aout]",
+    cmd = ["ffmpeg", "-y"]
+    filter_parts = []
+    concat_inputs = ""
+    for i, (img_p, (_, dur)) in enumerate(zip(scene_imgs, scene_vos)):
+        frames = max(1, int(round(dur * FPS)))
+        cmd += ["-loop", "1", "-t", f"{dur:.3f}", "-i", img_p]
+        zoom_expr = "min(zoom+0.0010,1.18)" if i % 2 == 0 else "1.18-0.0008*on"
+        filter_parts.append(
+            f"[{i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+            f"zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={WIDTH}x{HEIGHT}:fps={FPS},setsar=1[v{i}]"
+        )
+        concat_inputs += f"[v{i}]"
+
+    n_v = len(scene_imgs)
+    cmd += ["-i", full_vo, "-i", sfx_wav]
+    filter_parts.append(f"{concat_inputs}concat=n={n_v}:v=1:a=0,ass={rel_ass}[vout]")
+    filter_parts.append(f"[{n_v}:a]volume=1.0[a1];[{n_v+1}:a]volume=0.55[a2];[a1][a2]amix=inputs=2:duration=longest[aout]")
+
+    cmd += [
+        "-filter_complex", ";".join(filter_parts),
         "-map", "[vout]", "-map", "[aout]",
         "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", out_mp4,
+        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest",
+        out_mp4,
     ]
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    anim = GenericAnimator(theme=theme)
-    for f in range(int(total_dur * FPS)):
-        t = f / FPS
-        idx = min(n_scenes - 1, int(t / scene_dur))
-        t_local = t - idx * scene_dur
-        frame = anim.render_scene(scenes[idx], t_local, scene_dur, t)
-        proc.stdin.write(frame.tobytes())
-    proc.stdin.close()
-    proc.wait()
-    if proc.returncode != 0:
-        raise RuntimeError(f"FFmpeg failed with exit code {proc.returncode}")
+    subprocess.run(cmd, check=True)
     return out_mp4
 
 
@@ -103,7 +160,7 @@ def run_google_sheet_queue(dry_run: bool = False) -> None:
         if status in ("PENDING", "REGENERATE"):
             print(f"Processing row {idx}: {row.get('topic')}")
             if dry_run:
-                print("Dry-run OK. Would render and send to Telegram.")
+                print("Dry-run OK.")
                 return
             try:
                 mp4_path = render_from_row(row)
