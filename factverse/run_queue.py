@@ -58,6 +58,23 @@ def _fetch_ai_scene_image(prompt: str, out_jpg: str, fallback_query: str = "spac
     import requests
     from PIL import Image
 
+    hf_token = os.environ.get("HF_TOKEN", "").strip()
+    if hf_token:
+        try:
+            r = requests.post(
+                "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
+                headers={"Authorization": f"Bearer {hf_token}"},
+                json={"inputs": prompt, "parameters": {"width": 768, "height": 1344}},
+                timeout=60,
+            )
+            if r.status_code == 200 and len(r.content) > 5000:
+                with open(out_jpg, "wb") as f:
+                    f.write(r.content)
+                return
+            print(f"HF FLUX HTTP {r.status_code}: {r.text[:200]}")
+        except Exception as exc:
+            print(f"HF FLUX fallback ({exc})")
+
     pixabay_key = os.environ.get("PIXABAY_API_KEY", "").strip()
     if pixabay_key:
         for q in [prompt[:80], fallback_query, "universe"]:
@@ -112,8 +129,11 @@ def render_from_row(row: dict) -> str:
         cues.append((t_cursor + 0.05, t_cursor + dur - 0.05, beat))
         t_cursor += dur
 
-        search_q = _gemini_search_query(beat, topic, theme)
-        _fetch_ai_scene_image(search_q, img_path, fallback_query=theme, scene_idx=i)
+        ai_prompt = (
+            f"Vertical 9:16 cinematic {theme} documentary shot illustrating: {beat} "
+            f"(Topic: {topic}). Dramatic lighting, ultra-realistic, 4K, no text, no watermark."
+        )
+        _fetch_ai_scene_image(ai_prompt, img_path, fallback_query=theme, scene_idx=i)
         scene_imgs.append(img_path)
 
     total_dur = t_cursor
