@@ -34,28 +34,37 @@ def _split_script_into_scenes(script: str, max_scenes: int = 6) -> list:
     return groups
 
 
-def _fetch_ai_scene_image(prompt: str, out_jpg: str) -> None:
-    import base64
+def _fetch_ai_scene_image(prompt: str, out_jpg: str, fallback_query: str = "space", scene_idx: int = 0) -> None:
     import requests
     from PIL import Image
 
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if api_key:
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key={api_key}"
-            payload = {
-                "instances": [{"prompt": prompt}],
-                "parameters": {"sampleCount": 1, "aspectRatio": "9:16"},
-            }
-            r = requests.post(url, json=payload, timeout=60)
-            if r.status_code == 200:
-                b64 = r.json()["predictions"][0]["bytesBase64Encoded"]
-                with open(out_jpg, "wb") as f:
-                    f.write(base64.b64decode(b64))
-                return
-            print(f"Gemini Imagen HTTP {r.status_code}: {r.text[:200]}")
-        except Exception as exc:
-            print(f"Gemini Imagen fallback ({exc})")
+    pixabay_key = os.environ.get("PIXABAY_API_KEY", "").strip()
+    if pixabay_key:
+        for q in [prompt[:80], fallback_query, "universe"]:
+            try:
+                r = requests.get(
+                    "https://pixabay.com/api/",
+                    params={
+                        "key": pixabay_key,
+                        "q": q,
+                        "image_type": "photo",
+                        "orientation": "vertical",
+                        "safesearch": "true",
+                        "per_page": 10,
+                    },
+                    timeout=20,
+                )
+                if r.status_code == 200:
+                    hits = r.json().get("hits", [])
+                    if hits:
+                        img_url = hits[scene_idx % len(hits)]["largeImageURL"]
+                        img_resp = requests.get(img_url, timeout=30)
+                        if img_resp.status_code == 200 and len(img_resp.content) > 5000:
+                            with open(out_jpg, "wb") as f:
+                                f.write(img_resp.content)
+                            return
+            except Exception as exc:
+                print(f"Pixabay fallback ({exc})")
 
     # Fallback dark gradient if key missing or request fails
     Image.new("RGB", (768, 1344), (8, 14, 30)).save(out_jpg, "JPEG")
@@ -83,11 +92,7 @@ def render_from_row(row: dict) -> str:
         cues.append((t_cursor + 0.05, t_cursor + dur - 0.05, beat))
         t_cursor += dur
 
-        img_prompt = (
-            f"Vertical 9:16 cinematic {theme} documentary shot illustrating: {beat} "
-            f"(Topic: {topic}). Dramatic lighting, ultra-realistic, 4K, no text, no watermark."
-        )
-        _fetch_ai_scene_image(img_prompt, img_path)
+        _fetch_ai_scene_image(topic, img_path, fallback_query=theme, scene_idx=i)
         scene_imgs.append(img_path)
 
     total_dur = t_cursor
