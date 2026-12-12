@@ -62,9 +62,9 @@ def _fetch_ai_scene_image(prompt: str, out_jpg: str, fallback_query: str = "spac
     if hf_token:
         try:
             r = requests.post(
-                "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
+                "https://router.huggingface.co/hf-inference/models/stabilityai/stable-diffusion-xl-base-1.0",
                 headers={"Authorization": f"Bearer {hf_token}"},
-                json={"inputs": prompt, "parameters": {"width": 768, "height": 1344}},
+                json={"inputs": prompt},
                 timeout=60,
             )
             if r.status_code == 200 and len(r.content) > 5000:
