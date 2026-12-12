@@ -109,7 +109,7 @@ def render_from_row(row: dict) -> str:
         vo_path = os.path.join(OUT_DIR, f"{topic_id}_s{i}_vo.wav")
         img_path = os.path.join(OUT_DIR, f"{topic_id}_s{i}.jpg")
         vo_dur = generate_voiceover(beat, vo_path)
-        dur = raw_durs[i] if i < len(raw_durs) else vo_dur
+        dur = min(30.0, max(1.0, raw_durs[i])) if i < len(raw_durs) else vo_dur
         scene_vos.append((vo_path, dur))
 
         # Exact subtitle cue locked to this scene's duration
