@@ -173,13 +173,24 @@ def render_from_row(row: dict) -> str:
     return out_mp4
 
 
-def send_telegram_video(mp4_path: str, caption: str) -> None:
+def send_telegram_video(mp4_path: str, caption: str, row_idx: int) -> None:
     import requests
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
     url = f"https://api.telegram.org/bot{token}/sendVideo"
+    reply_markup = json.dumps({
+        "inline_keyboard": [[
+            {"text": "✅ Approve & Upload to YouTube", "callback_data": f"approve:{row_idx}"},
+            {"text": "🔄 Reject & Regenerate", "callback_data": f"reject:{row_idx}"},
+        ]]
+    })
     with open(mp4_path, "rb") as vf:
-        resp = requests.post(url, data={"chat_id": chat_id, "caption": caption}, files={"video": vf}, timeout=120)
+        resp = requests.post(
+            url,
+            data={"chat_id": chat_id, "caption": caption, "reply_markup": reply_markup},
+            files={"video": vf},
+            timeout=120,
+        )
     resp.raise_for_status()
 
 
@@ -202,10 +213,10 @@ def run_google_sheet_queue(dry_run: bool = False) -> None:
                 return
             try:
                 mp4_path = render_from_row(row)
-                send_telegram_video(mp4_path, f"FACTVERSE Reel Ready: {row.get('topic')}")
+                send_telegram_video(mp4_path, f"FACTVERSE Reel Ready: {row.get('topic')}", idx)
                 status_col = list(row.keys()).index("status") + 1
-                sheet.update_cell(idx, status_col, "DONE")
-                print(f"Row {idx} marked DONE and sent to Telegram.")
+                sheet.update_cell(idx, status_col, "AWAITING_APPROVAL")
+                print(f"Row {idx} sent to Telegram for approval.")
             except Exception as exc:
                 status_col = list(row.keys()).index("status") + 1
                 sheet.update_cell(idx, status_col, "FAILED")
