@@ -13,6 +13,7 @@ from config import WIDTH, HEIGHT, FPS
 from voiceover import generate_voiceover
 from sound_design import generate_soundtrack
 from subtitles import write_ass_subtitles
+from youtube_uploader import upload_to_youtube_shorts
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "output")
 os.makedirs(OUT_DIR, exist_ok=True)
@@ -213,10 +214,11 @@ def run_google_sheet_queue(dry_run: bool = False) -> None:
                 return
             try:
                 mp4_path = render_from_row(row)
-                send_telegram_video(mp4_path, f"FACTVERSE Reel Ready: {row.get('topic')}", idx)
+                yt_id = upload_to_youtube_shorts(mp4_path, row.get("topic", "FACTVERSE Short"), row.get("script", ""), privacy_status="private")
+                send_telegram_video(mp4_path, f"FACTVERSE Short uploaded (Private):\nhttps://youtube.com/shorts/{yt_id}", idx)
                 status_col = list(row.keys()).index("status") + 1
-                sheet.update_cell(idx, status_col, "AWAITING_APPROVAL")
-                print(f"Row {idx} sent to Telegram for approval.")
+                sheet.update_cell(idx, status_col, "UPLOADED")
+                print(f"Row {idx} uploaded to YouTube (private) and sent to Telegram.")
             except Exception as exc:
                 status_col = list(row.keys()).index("status") + 1
                 sheet.update_cell(idx, status_col, "FAILED")
