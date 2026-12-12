@@ -58,23 +58,6 @@ def _fetch_ai_scene_image(prompt: str, out_jpg: str, fallback_query: str = "spac
     import requests
     from PIL import Image
 
-    hf_token = os.environ.get("HF_TOKEN", "").strip()
-    if hf_token:
-        try:
-            r = requests.post(
-                "https://router.huggingface.co/hf-inference/models/stabilityai/stable-diffusion-xl-base-1.0",
-                headers={"Authorization": f"Bearer {hf_token}"},
-                json={"inputs": prompt},
-                timeout=60,
-            )
-            if r.status_code == 200 and len(r.content) > 5000:
-                with open(out_jpg, "wb") as f:
-                    f.write(r.content)
-                return
-            print(f"HF FLUX HTTP {r.status_code}: {r.text[:200]}")
-        except Exception as exc:
-            print(f"HF FLUX fallback ({exc})")
-
     pixabay_key = os.environ.get("PIXABAY_API_KEY", "").strip()
     if pixabay_key:
         for q in [prompt[:80], fallback_query, "universe"]:
@@ -114,6 +97,9 @@ def render_from_row(row: dict) -> str:
     script = row["script"]
 
     beats = _split_script_into_scenes(script, max_scenes=6)
+    raw_queries = [q.strip() for q in str(row.get("scene_queries", "")).split(",") if q.strip()]
+    raw_durs = [float(d.strip()) for d in str(row.get("scene_durations", "")).split(",") if d.strip()]
+
     scene_vos = []
     scene_imgs = []
     cues = []
@@ -122,18 +108,16 @@ def render_from_row(row: dict) -> str:
     for i, beat in enumerate(beats):
         vo_path = os.path.join(OUT_DIR, f"{topic_id}_s{i}_vo.wav")
         img_path = os.path.join(OUT_DIR, f"{topic_id}_s{i}.jpg")
-        dur = generate_voiceover(beat, vo_path)
+        vo_dur = generate_voiceover(beat, vo_path)
+        dur = raw_durs[i] if i < len(raw_durs) else vo_dur
         scene_vos.append((vo_path, dur))
 
-        # Exact subtitle cue locked to this scene's voiceover
+        # Exact subtitle cue locked to this scene's duration
         cues.append((t_cursor + 0.05, t_cursor + dur - 0.05, beat))
         t_cursor += dur
 
-        ai_prompt = (
-            f"Vertical 9:16 cinematic {theme} documentary shot illustrating: {beat} "
-            f"(Topic: {topic}). Dramatic lighting, ultra-realistic, 4K, no text, no watermark."
-        )
-        _fetch_ai_scene_image(ai_prompt, img_path, fallback_query=theme, scene_idx=i)
+        query = raw_queries[i] if i < len(raw_queries) else theme
+        _fetch_ai_scene_image(query, img_path, fallback_query=theme, scene_idx=i)
         scene_imgs.append(img_path)
 
     total_dur = t_cursor
