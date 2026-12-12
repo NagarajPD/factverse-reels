@@ -23,7 +23,8 @@ def render_from_row(row: dict) -> str:
     topic = row.get("topic", "FACTVERSE Fact")
     theme = row.get("theme", "space")
     script = row["script"]
-    scenes = json.loads(row["scenes_json"]) if isinstance(row.get("scenes_json"), str) else row.get("scenes_json", [])
+    raw_scenes = str(row.get("scenes_json", "")).strip()
+    scenes = json.loads(raw_scenes) if raw_scenes else []
     if not scenes:
         scenes = [
             {"type": "kinetic_hook", "title": topic.upper()[:22], "subtitle": "FACTVERSE"},
