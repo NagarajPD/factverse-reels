@@ -54,7 +54,7 @@ def main() -> None:
     if action == "approve":
         mp4_path = f"/tmp/approved_{row_idx}.mp4"
         _download_telegram_file(file_id, mp4_path)
-        video_id = upload_to_youtube_shorts(mp4_path, topic, script, privacy_status="private")
+        video_id = upload_to_youtube_shorts(mp4_path, topic, script, privacy_status="public")
         sheet.update_cell(row_idx, status_col, "UPLOADED")
         _tg_send(f"✅ Uploaded to YouTube Shorts!\nhttps://youtube.com/shorts/{video_id}")
     elif action == "reject":
